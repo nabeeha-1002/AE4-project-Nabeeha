@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SkyGraph - Learn graphs with flights</title>
+  <style>
+    /* ---------- COLOURS ---------- */
+    :root {
+      --bg: #0a1220;          /* deep navy page */
+      --panel: #0f1a2e;       /* cards */
+      --panel-2: #14223b;     /* inner boxes */
+      --line: #22324f;        /* borders */
+      --text: #e6edf7;        /* main text (near white) */
+      --muted: #93a4bd;       /* secondary text */
+      --sky: #38bdf8;         /* crisp sky blue */
+      --route: #3e5c86;       /* normal flight lines */
+      --amber: #f5a524;       /* warm highlight */
+      --coral: #ff7a6b;       /* second highlight */
+      --ocean: #0c1628;
+      --land: #17243b;
+      --border: #25375a;
+    }
+
+    [hidden] { display: none !important; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+    /* ---------- BUTTONS ---------- */
+    .btn { font: inherit; font-size: 16px; font-weight: 600; padding: 12px 22px; border-radius: 8px;
+           cursor: pointer; border: 1px solid transparent; }
+    .btn.primary { background: var(--sky); color: #06111f; }
+    .btn.primary:hover { background: #7dd3fc; }
+    .btn.secondary { background: transparent; color: var(--text); border-color: var(--line); }
+    .btn.secondary:hover { border-color: var(--muted); }
+    .btn.small { font-size: 14px; padding: 8px 14px; }
+    .btn:disabled { opacity: 0.35; cursor: default; }
+    :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+    /* ---------- WELCOME SCREEN ---------- */
+    .welcome { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 40px 20px; }
+    .welcome-inner { max-width: 640px; }
+    .welcome .kicker { color: var(--sky); font-weight: 600; margin: 0 0 12px; }
+    .welcome h1 { font-size: clamp(44px, 8vw, 72px); margin: 0 0 16px; letter-spacing: -0.02em; }
+    .welcome h1 span { color: var(--amber); }
+    .welcome p { font-size: 20px; line-height: 1.6; color: var(--muted); margin: 0 0 16px; }
+    .welcome .btn { margin-top: 12px; font-size: 18px; padding: 14px 28px; }
+
+    /* ---------- TOP BAR ---------- */
+    .topbar { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+    .brand { font-weight: 700; font-size: 18px; white-space: nowrap; }
+    .brand span { color: var(--amber); }
+    .progress { flex: 1; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0; background: var(--sky); transition: width 0.4s; }
+    .progress-text { color: var(--muted); font-size: 14px; white-space: nowrap; }
+
+    /* ---------- MAIN LAYOUT ---------- */
+    .layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px;
+              padding: 20px 24px; max-width: 1500px; margin: 0 auto; align-items: start; }
+    @media (max-width: 950px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+    .counter { color: var(--sky); font-weight: 600; font-size: 14px; margin: 0 0 6px; }
+    .panel h2 { font-size: 26px; margin: 0 0 12px; }
+    .panel h3 { color: var(--muted); font-size: 14px; font-weight: 600; margin: 18px 0 4px; }
+    .panel p { font-size: 17px; line-height: 1.6; margin: 0; }
+    .panel strong { color: #ffffff; }
+    .nav { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; }
+
+    /* ---------- THE MAP ---------- */
+    .map-card { position: relative; background: var(--ocean); border: 1px solid var(--line);
+                border-radius: 12px; overflow: hidden; }
+    #map-svg { width: 100%; height: auto; display: block; }
+    .ocean { fill: var(--ocean); }
+    .graticule { fill: none; stroke: #111f36; stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .land { fill: var(--land); }
+    .borders { fill: none; stroke: var(--border); stroke-width: 0.8; vector-effect: non-scaling-stroke; }
+
+    .route { fill: none; stroke: var(--route); stroke-width: 2; vector-effect: non-scaling-stroke;
+             marker-end: url(#arrow-base); transition: stroke 0.3s, opacity 0.3s; }
+    .route.sky   { stroke: var(--sky);   stroke-width: 3; marker-end: url(#arrow-sky); }
+    .route.amber { stroke: var(--amber); stroke-width: 3; marker-end: url(#arrow-amber); }
+    .route.coral { stroke: var(--coral); stroke-width: 3; marker-end: url(#arrow-coral); }
+    .route.dim   { opacity: 0.18; }
+    .route-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke;
+                 cursor: pointer; pointer-events: stroke; }
+    .route-label { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--ocean);
+                   text-anchor: middle; pointer-events: none; }
+    .plane { fill: #ffffff; transition: opacity 0.3s; }
+    .plane.dim { opacity: 0.12; }
+
+    .airport { cursor: pointer; }
+    .airport-glow { fill: rgba(255, 255, 255, 0.14); transition: fill 0.3s; }
+    .airport-dot { fill: #ffffff; }
+    .airport.focus .airport-glow { fill: rgba(245, 165, 36, 0.45); }
+    .airport.focus .airport-dot { fill: var(--amber); }
+    .airport.dim { opacity: 0.35; }
+    .airport-name { fill: #ffffff; font-weight: 600; paint-order: stroke; stroke: var(--ocean); }
+
+    .map-info { border-top: 1px solid var(--line); background: var(--panel); min-height: 52px;
+                padding: 14px 18px; font-size: 16px; line-height: 1.5; }
+    .legend { position: absolute; top: 14px; right: 14px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .legend span { background: rgba(10, 18, 32, 0.92); border: 1px solid var(--line); border-radius: 999px;
+                   padding: 5px 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
+    .legend i { width: 18px; height: 3px; border-radius: 2px; display: inline-block; }
+
+    /* ---------- LESSON TOOLS ---------- */
+    .tool { margin-top: 20px; }
+    .tool:empty { display: none; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+    .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .stat b { display: block; font-size: 26px; color: var(--sky); }
+    .stat span { color: var(--muted); font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select { font: inherit; font-size: 15px; background: var(--panel-2); color: var(--text);
+             border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    .result { margin-top: 14px; background: var(--panel-2); border: 1px solid var(--line);
+              border-radius: 10px; padding: 12px 14px; font-size: 15px; line-height: 1.6; }
+
+    table.data { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .data th, .data td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+    .data th { color: var(--muted); font-weight: 600; }
+    .data tr.total td { font-weight: 700; color: var(--amber); border-bottom: none; }
+    .data tr.pick { cursor: pointer; }
+    .data tr.pick:hover td { background: var(--panel-2); }
+    .data tr.active td { background: rgba(56, 189, 248, 0.12); }
+    .board td:first-child { font-weight: 700; white-space: nowrap; }
+
+    .matrix-wrap { overflow-x: auto; }
+    table.matrix { border-collapse: collapse; font-size: 13px; margin: 0 auto; }
+    .matrix th { color: var(--muted); font-weight: 600; padding: 4px; }
+    .matrix td { padding: 2px; }
+    .matrix button { width: 34px; height: 30px; border-radius: 6px; border: 1px solid var(--line);
+                     background: var(--panel-2); color: var(--muted); font: inherit; cursor: pointer; }
+    .matrix button.one { background: rgba(56, 189, 248, 0.18); color: var(--sky); font-weight: 700; border-color: #2c6c91; }
+    .matrix button.picked { outline: 2px solid var(--amber); }
+
+    .minigrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; max-width: 200px; }
+    .minigrid i { aspect-ratio: 1; border-radius: 2px; background: var(--panel-2); border: 1px solid var(--line); }
+    .minigrid i.one { background: var(--sky); border-color: var(--sky); }
+    .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .compare .stat p { font-size: 14px; color: var(--muted); margin-top: 8px; }
+
+    /* ---------- QUIZ ---------- */
+    .options { display: grid; gap: 10px; margin-top: 16px; }
+    .option { text-align: left; font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 8px;
+              background: var(--panel-2); color: var(--text); border: 1px solid var(--line); cursor: pointer; }
+    .option:hover:not(:disabled) { border-color: var(--sky); }
+    .option.right { border-color: #34d399; background: rgba(52, 211, 153, 0.12); }
+    .option.wrong { border-color: var(--coral); background: rgba(255, 122, 107, 0.12); }
+    .option:disabled { cursor: default; }
+    .feedback { margin-top: 14px; font-size: 15px; line-height: 1.6; }
+    .score { font-size: 56px; font-weight: 800; color: var(--amber); margin: 8px 0; }
+    .recap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .recap span { border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 14px; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+  <!-- ================= SCREEN 1: WELCOME ================= -->
+  <section class="welcome" id="welcome">
+    <div class="welcome-inner">
+      <p class="kicker">An interactive guide to graphs</p>
+      <h1>Sky<span>Graph</span></h1>
+      <p>Flight trackers like Flightradar24 follow thousands of planes at once. But how does a computer remember which airports are connected?</p>
+      <p>The answer is a <strong>graph</strong>. In 9 short lessons on a live flight map, you'll learn how graphs work, then finish with a quick quiz.</p>
+      <button class="btn primary" id="start">Start the lessons</button>
+    </div>
+  </section>
+
+  <!-- ================= SCREEN 2: MAP + LESSONS ================= -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand">✈ Sky<span>Graph</span></div>
+      <div class="progress" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="progress-text" id="progress-text"></div>
+    </header>
+
+    <main class="layout">
+      <!-- The map -->
+      <section class="map-card">
+        <svg id="map-svg" viewBox="0 0 1000 600" role="img" aria-label="Flight map of Europe and the Middle East with 8 airports and 14 flights">
+          <defs>
+            <marker id="arrow-base" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="#3e5c86"></path>
+            </marker>
+            <marker id="arrow-sky" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="#38bdf8"></path>
+            </marker>
+            <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="#f5a524"></path>
+            </marker>
+            <marker id="arrow-coral" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="#ff7a6b"></path>
+            </marker>
+            <path id="plane-shape" d="M9 0 L3 -1 L-1 -7 L-3 -7 L-1 -1 L-6 -1 L-8 -3 L-9 -3 L-8 0 L-9 3 L-8 3 L-6 1 L-1 1 L-3 7 L-1 7 L3 1 Z"></path>
+          </defs>
+          <rect class="ocean" x="-2000" y="-2000" width="5000" height="5000"></rect>
+          <path class="graticule" id="graticule"></path>
+          <path class="land" id="land"></path>
+          <path class="borders" id="borders"></path>
+          <g id="routes-layer"></g>
+          <g id="planes-layer"></g>
+          <g id="hits-layer"></g>
+          <g id="labels-layer"></g>
+          <g id="airports-layer"></g>
+        </svg>
+        <div class="map-info" id="map-info" aria-live="polite"></div>
+        <div class="legend" id="legend"></div>
+      </section>
+
+      <!-- The lesson -->
+      <section class="panel" id="lesson-panel">
+        <p class="counter" id="counter"></p>
+        <h2 id="lesson-title"></h2>
+        <h3>What it is</h3>
+        <p id="lesson-what"></p>
+        <h3>In flights</h3>
+        <p id="lesson-flights"></p>
+        <h3>Try it</h3>
+        <p id="lesson-try"></p>
+        <div class="tool" id="tool"></div>
+        <div class="nav">
+          <button class="btn secondary" id="back">← Back</button>
+          <button class="btn primary" id="next">Next →</button>
+        </div>
+      </section>
+
+      <!-- The final quiz -->
+      <section class="panel" id="quiz-panel" hidden></section>
+    </main>
+  </div>
+
+  <!-- Libraries for drawing the real world map (needs internet) -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+
+  <script>
+    // =====================================================================
+    // 1. THE GRAPH: airports (vertices) and flights (edges)
+    // =====================================================================
+
+    // The 8 airports (VERTICES) with their real latitude and longitude.
+    // "label" says where the name goes: left, right, above or below.
+    const airports = {
+      LHR: { name: "London",    lat: 51.4700, lon: -0.4543, label: "left" },
+      AMS: { name: "Amsterdam", lat: 52.3105, lon: 4.7683,  label: "right" },
+      CDG: { name: "Paris",     lat: 49.0097, lon: 2.5479,  label: "below" },
+      MAD: { name: "Madrid",    lat: 40.4983, lon: -3.5676, label: "below" },
+      FCO: { name: "Rome",      lat: 41.8003, lon: 12.2389, label: "below" },
+      ATH: { name: "Athens",    lat: 37.9364, lon: 23.9445, label: "below" },
+      IST: { name: "Istanbul",  lat: 41.2753, lon: 28.7519, label: "above" },
+      DXB: { name: "Dubai",     lat: 25.2532, lon: 55.3657, label: "left" }
+    };
+    const airportOrder = ["LHR", "AMS", "CDG", "MAD", "FCO", "ATH", "IST", "DXB"];
+
+    // The 14 flights (EDGES). Each goes FROM one airport TO another.
+    // Flight numbers and prices are made up for this project.
+    const flights = [
+      { code: "SG101", from: "LHR", to: "CDG", price: 60 },
+      { code: "SG102", from: "CDG", to: "LHR", price: 65 },
+      { code: "SG103", from: "LHR", to: "IST", price: 150 },
+      { code: "SG104", from: "IST", to: "LHR", price: 160, bend: 18 },
+      { code: "SG105", from: "LHR", to: "AMS", price: 55 },
+      { code: "SG106", from: "AMS", to: "FCO", price: 90 },
+      { code: "SG107", from: "CDG", to: "FCO", price: 50 },
+      { code: "SG108", from: "CDG", to: "ATH", price: 120 },
+      { code: "SG109", from: "FCO", to: "ATH", price: 40 },
+      { code: "SG110", from: "MAD", to: "LHR", price: 80 },
+      { code: "SG111", from: "FCO", to: "MAD", price: 70 },
+      { code: "SG112", from: "ATH", to: "DXB", price: 180 },
+      { code: "SG113", from: "DXB", to: "LHR", price: 300, bend: 10 },
+      { code: "SG114", from: "AMS", to: "DXB", price: 250 }
+    ];
+
+    function flightByCode(code) { return flights.find(function (f) { return f.code === code; }); }
+    function departures(code) { return flights.filter(function (f) { return f.from === code; }); }
+    function arrivals(code) { return flights.filter(function (f) { return f.to === code; }); }
+    function cityName(code) { return airports[code].name; }
+
+    // =====================================================================
+    // 2. GRAPH ALGORITHMS
+    // =====================================================================
+
+    // Breadth-first search (BFS): the route with the FEWEST flights.
+    // It uses a queue: first in, first out (lecture slides 33-34).
+    function fewestFlights(start, goal) {
+      const queue = [start];
+      const cameBy = {};          // which flight we used to reach each airport
+      cameBy[start] = null;
+      while (queue.length > 0) {
+        const here = queue.shift();
+        if (here === goal) { break; }
+        departures(here).forEach(function (flight) {
+          if (!(flight.to in cameBy)) {
+            cameBy[flight.to] = flight;
+            queue.push(flight.to);
+          }
+        });
+      }
+      return traceBack(cameBy, start, goal);
+    }
+
+    // The CHEAPEST route: always grow from the cheapest airport reached so far
+    // (this is Dijkstra's algorithm, one step beyond the lecture).
+    function cheapestRoute(start, goal) {
+      const cost = {}, cameBy = {}, done = {};
+      airportOrder.forEach(function (code) { cost[code] = Infinity; });
+      cost[start] = 0;
+      cameBy[start] = null;
+      while (true) {
+        let here = null;
+        airportOrder.forEach(function (code) {
+          if (!done[code] && cost[code] < Infinity && (here === null || cost[code] < cost[here])) { here = code; }
+        });
+        if (here === null || here === goal) { break; }
+        done[here] = true;
+        departures(here).forEach(function (flight) {
+          const newCost = cost[here] + flight.price;
+          if (newCost < cost[flight.to]) { cost[flight.to] = newCost; cameBy[flight.to] = flight; }
+        });
+      }
+      return traceBack(cameBy, start, goal);
+    }
+
+    // Walk backwards from the goal to the start to list the flights in order
+    function traceBack(cameBy, start, goal) {
+      if (!(goal in cameBy)) { return null; }   // not reachable
+      const route = [];
+      let at = goal;
+      while (at !== start) {
+        const flight = cameBy[at];
+        route.unshift(flight);
+        at = flight.from;
+      }
+      return route;
+    }
+
+    // Some cycles (round trips) in our graph
+    const cycles = [
+      ["SG101", "SG107", "SG111", "SG110"],
+      ["SG101", "SG102"],
+      ["SG105", "SG114", "SG113"],
+      ["SG101", "SG108", "SG112", "SG113"],
+      ["SG103", "SG104"]
+    ];
+
+    // =====================================================================
+    // 3. DRAWING THE MAP
+    // =====================================================================
+
+    // Mercator map (like Google Maps). These numbers fit our airports into view.
+    const MAP_SCALE = 742.85, MAP_X = 164.22, MAP_Y = 868.56;
+    const FULL_VIEW = { x: 0, y: 0, w: 1000, h: 600 };
+    let view = { x: 0, y: 0, w: 1000, h: 600 };   // the part of the map we can see
+
+    // Turn latitude/longitude into an x, y position on the map
+    function toScreen(lat, lon) {
+      const lonRad = lon * Math.PI / 180, latRad = lat * Math.PI / 180;
+      return { x: MAP_X + MAP_SCALE * lonRad,
+               y: MAP_Y - MAP_SCALE * Math.log(Math.tan(Math.PI / 4 + latRad / 2)) };
+    }
+    airportOrder.forEach(function (code) {
+      const p = toScreen(airports[code].lat, airports[code].lon);
+      airports[code].x = p.x;
+      airports[code].y = p.y;
+    });
+
+    const svg = document.getElementById("map-svg");
+    const svgNS = "http://www.w3.org/2000/svg";
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function makeSvg(tag, settings) {
+      const el = document.createElementNS(svgNS, tag);
+      for (const key in settings) { el.setAttribute(key, settings[key]); }
+      return el;
+    }
+
+    // A gently curved line from airport a to b. "z" is how far we are zoomed in,
+    // so the gaps around the dots stay the same size on screen.
+    function curveBetween(a, b, z, bendAmount) {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const length = Math.sqrt(dx * dx + dy * dy);
+      const ux = dx / length, uy = dy / length;
+      const start = { x: a.x + ux * 10 / z, y: a.y + uy * 10 / z };
+      const end   = { x: b.x - ux * 11 / z, y: b.y - uy * 11 / z };
+      const amount = (bendAmount === undefined) ? Math.min(length * 0.12, 45) : bendAmount;
+      const bend  = { x: (a.x + b.x) / 2 + uy * amount, y: (a.y + b.y) / 2 - ux * amount };
+      const mid = { x: 0.25 * start.x + 0.5 * bend.x + 0.25 * end.x, y: 0.25 * start.y + 0.5 * bend.y + 0.25 * end.y };
+      return {
+        d: "M " + start.x + " " + start.y + " Q " + bend.x + " " + bend.y + " " + end.x + " " + end.y,
+        label: { x: mid.x + uy * 14 / z, y: mid.y - ux * 14 / z },   // just beside the line
+        length: length
+      };
+    }
+
+    // Create all the shapes once
+    function buildMap() {
+      flights.forEach(function (flight, i) {
+        flight.line = makeSvg("path", { id: "route-" + flight.code, class: "route" });
+        document.getElementById("routes-layer").appendChild(flight.line);
+
+        flight.hit = makeSvg("path", { class: "route-hit" });
+        const tip = makeSvg("title", {});
+        tip.textContent = flight.code + ": " + cityName(flight.from) + " → " + cityName(flight.to);
+        flight.hit.appendChild(tip);
+        flight.hit.addEventListener("click", function () { handleRouteClick(flight); });
+        document.getElementById("hits-layer").appendChild(flight.hit);
+
+        flight.label = makeSvg("text", { class: "route-label code" });
+        document.getElementById("labels-layer").appendChild(flight.label);
+
+        if (!reduceMotion) {
+          flight.plane = makeSvg("use", { href: "#plane-shape", class: "plane" });
+          const seconds = 5 + curveBetween(airports[flight.from], airports[flight.to], 1, flight.bend).length / 70;
+          const motion = makeSvg("animateMotion", { dur: seconds + "s", begin: (-i * 1.7) + "s",
+                                                    repeatCount: "indefinite", rotate: "auto" });
+          motion.appendChild(makeSvg("mpath", { href: "#route-" + flight.code }));
+          flight.plane.appendChild(motion);
+          document.getElementById("planes-layer").appendChild(flight.plane);
+        }
+      });
+
+      airportOrder.forEach(function (code) {
+        const a = airports[code];
+        a.group = makeSvg("g", { class: "airport", tabindex: "0", role: "button", "aria-label": a.name + " airport" });
+        a.glow = makeSvg("circle", { class: "airport-glow", cx: a.x, cy: a.y });
+        a.dot = makeSvg("circle", { class: "airport-dot", cx: a.x, cy: a.y });
+        a.text = makeSvg("text", { class: "airport-name" });
+        a.text.textContent = a.name;
+        a.group.appendChild(a.glow);
+        a.group.appendChild(a.dot);
+        a.group.appendChild(a.text);
+        a.group.addEventListener("click", function () { handleAirportClick(code); });
+        a.group.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleAirportClick(code); }
+        });
+        document.getElementById("airports-layer").appendChild(a.group);
+      });
+    }
+
+    // Re-size everything for the current zoom, so dots, text and arrows
+    // stay the same size on screen while the map itself gets bigger.
+    function render() {
+      const z = FULL_VIEW.w / view.w;
+      svg.setAttribute("viewBox", view.x + " " + view.y + " " + view.w + " " + view.h);
+
+      flights.forEach(function (flight) {
+        const c = curveBetween(airports[flight.from], airports[flight.to], z, flight.bend);
+        flight.line.setAttribute("d", c.d);
+        flight.hit.setAttribute("d", c.d);
+        flight.label.setAttribute("x", c.label.x);
+        flight.label.setAttribute("y", c.label.y + 5 / z);
+        flight.label.setAttribute("font-size", 14 / z);
+        flight.label.setAttribute("stroke-width", 5 / z);
+        flight.label.textContent = flight.labelText || "";
+        if (flight.plane) { flight.plane.setAttribute("transform", "scale(" + (1 / z) + ")"); }
+      });
+
+      airportOrder.forEach(function (code) {
+        const a = airports[code];
+        a.glow.setAttribute("r", 13 / z);
+        a.dot.setAttribute("r", 5.5 / z);
+        let x = a.x, y = a.y + 5 / z, anchor = "middle";
+        if (a.label === "left")  { x = a.x - 16 / z; anchor = "end"; }
+        if (a.label === "right") { x = a.x + 16 / z; anchor = "start"; }
+        if (a.label === "above") { y = a.y - 18 / z; }
+        if (a.label === "below") { y = a.y + 30 / z; }
+        a.text.setAttribute("x", x);
+        a.text.setAttribute("y", y);
+        a.text.setAttribute("text-anchor", anchor);
+        a.text.setAttribute("font-size", 16 / z);
+        a.text.setAttribute("stroke-width", 5 / z);
+      });
+
+      document.querySelectorAll("marker").forEach(function (m) {
+        m.setAttribute("markerWidth", 11 / z);
+        m.setAttribute("markerHeight", 11 / z);
+      });
+    }
+
+    // Smoothly move the camera to a new view
+    let zoomAnimation = null;
+    function zoomToView(target) {
+      if (zoomAnimation) { cancelAnimationFrame(zoomAnimation); }
+      if (reduceMotion) { view = target; render(); return; }
+      const from = { x: view.x, y: view.y, w: view.w, h: view.h };
+      const startTime = performance.now();
+      const duration = 900;
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;   // ease in and out
+        view = { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e,
+                 w: from.w + (target.w - from.w) * e, h: from.h + (target.h - from.h) * e };
+        render();
+        if (t < 1) { zoomAnimation = requestAnimationFrame(step); }
+      }
+      zoomAnimation = requestAnimationFrame(step);
+    }
+
+    // Zoom so that the given airports fill the map nicely
+    function zoomTo(codes) {
+      if (!codes || codes.length === 0) { zoomToView(FULL_VIEW); return; }
+      const xs = codes.map(function (c) { return airports[c].x; });
+      const ys = codes.map(function (c) { return airports[c].y; });
+      const pad = 90;
+      let w = Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs) + 2 * pad, 220);
+      let h = Math.max(Math.max.apply(null, ys) - Math.min.apply(null, ys) + 2 * pad, w * 0.6);
+      w = Math.max(w, h / 0.6);
+      h = w * 0.6;
+      if (w >= 1000) { zoomToView(FULL_VIEW); return; }
+      const cx = (Math.max.apply(null, xs) + Math.min.apply(null, xs)) / 2;
+      const cy = (Math.max.apply(null, ys) + Math.min.apply(null, ys)) / 2;
+      const x = Math.min(Math.max(cx - w / 2, 0), 1000 - w);
+      const y = Math.min(Math.max(cy - h / 2, 0), 600 - h);
+      zoomToView({ x: x, y: y, w: w, h: h });
+    }
+
+    // Draw the real world map behind everything (needs internet)
+    function drawWorld() {
+      if (!window.d3 || !window.topojson) { return; }
+      const projection = d3.geoMercator().scale(MAP_SCALE).translate([MAP_X, MAP_Y]);
+      const pathMaker = d3.geoPath(projection);
+      document.getElementById("graticule").setAttribute("d", pathMaker(d3.geoGraticule10()));
+      fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json")
+        .then(function (response) { return response.json(); })
+        .then(function (world) {
+          const countries = topojson.feature(world, world.objects.countries);
+          const borders = topojson.mesh(world, world.objects.countries, function (a, b) { return a !== b; });
+          document.getElementById("land").setAttribute("d", pathMaker(countries));
+          document.getElementById("borders").setAttribute("d", pathMaker(borders));
+        })
+        .catch(function () { /* offline: the flights still work */ });
+    }
+
+    // =====================================================================
+    // 4. HIGHLIGHTING (used by the lessons)
+    // =====================================================================
+
+    // Put every flight and airport back to normal
+    function resetMap() {
+      flights.forEach(function (f) { setFlightStyle(f, ""); f.labelText = ""; });
+      airportOrder.forEach(function (code) { airports[code].group.setAttribute("class", "airport"); });
+      setInfo("");
+      setLegend([]);
+      render();
+    }
+
+    // style can be "", "sky", "amber", "coral" or "dim"
+    function setFlightStyle(flight, style) {
+      flight.line.setAttribute("class", "route " + style);
+      if (flight.plane) { flight.plane.setAttribute("class", style === "dim" ? "plane dim" : "plane"); }
+    }
+
+    // Light up some flights and fade out all the others
+    function highlight(groups) {
+      flights.forEach(function (f) { setFlightStyle(f, "dim"); f.labelText = ""; });
+      airportOrder.forEach(function (code) { airports[code].group.setAttribute("class", "airport dim"); });
+      groups.forEach(function (group) {
+        group.flights.forEach(function (f) {
+          setFlightStyle(f, group.style);
+          f.labelText = group.label ? group.label(f) : "";
+          airports[f.from].group.setAttribute("class", "airport");
+          airports[f.to].group.setAttribute("class", "airport");
+        });
+      });
+      render();
+    }
+
+    function focusAirport(code) {
+      airports[code].group.setAttribute("class", "airport focus");
+    }
+
+    function setInfo(html) { document.getElementById("map-info").innerHTML = html; }
+
+    function setLegend(items) {
+      document.getElementById("legend").innerHTML = items.map(function (item) {
+        return '<span><i style="background:' + item.color + '"></i>' + item.text + '</span>';
+      }).join("");
+    }
+
+    function airportsOf(flightList) {
+      const codes = [];
+      flightList.forEach(function (f) {
+        if (codes.indexOf(f.from) < 0) { codes.push(f.from); }
+        if (codes.indexOf(f.to) < 0) { codes.push(f.to); }
+      });
+      return codes;
+    }
+
+    function routeText(route) {
+      if (route.length === 0) { return ""; }
+      return [cityName(route[0].from)].concat(route.map(function (f) { return cityName(f.to); })).join(" → ");
+    }
+    function totalPrice(route) { return route.reduce(function (sum, f) { return sum + f.price; }, 0); }
+
+    // =====================================================================
+    // 5. THE LESSONS
+    // Each lesson has its text, plus what happens on the map:
+    //   enter()          runs when the lesson opens
+    //   airportClick()   runs when an airport is clicked
+    //   routeClick()     runs when a flight is clicked
+    // =====================================================================
+
+    const lessons = [
+      {
+        title: "What is a graph?",
+        what: "A <strong>graph</strong> is a set of points called <strong>vertices</strong>, joined by lines called <strong>edges</strong>. We write it as G = (V, E), where V is the set of vertices and E is the set of edges.",
+        flights: "Each <strong>airport</strong> is a vertex and each <strong>flight</strong> is an edge. The map has 8 airports and 14 flights.",
+        tryit: "Click an airport or a flight on the map to see whether it is a vertex or an edge.",
+        enter: function () {
+          resetMap();
+          airportOrder.forEach(focusAirport);
+          zoomTo(null);
+          setInfo("<strong>8 vertices</strong> (airports) and <strong>14 edges</strong> (flights).");
+          setLegend([{ color: "#f5a524", text: "Vertex = airport" }, { color: "#3e5c86", text: "Edge = flight" }]);
+          tool('<div class="stats"><div class="stat"><b>|V| = 8</b><span>vertices (airports)</span></div>' +
+               '<div class="stat"><b>|E| = 14</b><span>edges (flights)</span></div></div>');
+        },
+        airportClick: function (code) {
+          setInfo("<strong>" + cityName(code) + "</strong> is a <strong>vertex</strong>: one of the 8 points in V.");
+        },
+        routeClick: function (f) {
+          highlight([{ flights: [f], style: "sky", label: function (x) { return x.code; } }]);
+          airportOrder.forEach(focusAirport);
+          setInfo("<strong>" + f.code + "</strong> is an <strong>edge</strong>: it joins " + cityName(f.from) + " and " + cityName(f.to) + ".");
+        }
+      },
+      {
+        title: "Directed graphs",
+        what: "In a <strong>directed graph</strong>, every edge has a direction, drawn as an arrow. An edge from u to v is written (u, v), and it is not the same as (v, u).",
+        flights: "A flight only goes one way. SG101 flies London → Paris. The trip back is a different flight, SG102 (Paris → London).",
+        tryit: "Press on any flight. The map zooms in and shows where it leaves from and where it lands.",
+        enter: function () {
+          resetMap();
+          showDirected(flightByCode("SG101"), flightByCode("SG102"));
+        },
+        routeClick: function (f) { showDirected(f, null); }
+      },
+      {
+        title: "Weighted graphs",
+        what: "In a <strong>weighted graph</strong>, every edge has a number called its <strong>weight</strong>. We write G = (V, E, w), where w gives each edge its weight.",
+        flights: "A flight's weight in this demonstration is its price. On the map  the weight is the ticket price in pounds (£).",
+        tryit: "Every flight now shows its price. The cheapest flight is lit up in amber. Click any flight to see its weight.",
+        enter: function () {
+          resetMap();
+          const cheapest = flights.reduce(function (a, b) { return b.price < a.price ? b : a; });
+          flights.forEach(function (f) { f.labelText = "£" + f.price; });
+          setFlightStyle(cheapest, "amber");
+          render();
+          zoomTo(["LHR", "AMS", "CDG", "MAD", "FCO", "ATH", "IST"]);
+          setInfo("Cheapest flight: <strong>" + cheapest.code + "</strong>, " + cityName(cheapest.from) + " → " + cityName(cheapest.to) + ", w = <strong>£" + cheapest.price + "</strong>.");
+          setLegend([{ color: "#f5a524", text: "Cheapest flight" }]);
+        },
+        routeClick: function (f) {
+          flights.forEach(function (x) { setFlightStyle(x, ""); x.labelText = "£" + x.price; });
+          setFlightStyle(f, "sky");
+          render();
+          zoomTo([f.from, f.to]);
+          setInfo("w(" + f.code + ") = <strong>£" + f.price + "</strong>: the weight of the edge (" + cityName(f.from) + ", " + cityName(f.to) + ").");
+          setLegend([{ color: "#38bdf8", text: "Selected flight" }]);
+        }
+      },
+      {
+        title: "Degree",
+        what: "The <strong>degree</strong> of a vertex is the number of edges connected to it. In a directed graph we split it in two: the <strong>out-degree</strong> counts arrows leaving, and the <strong>in-degree</strong> counts arrows arriving.",
+        flights: "Out-degree = departures, in-degree = arrivals. Every flight has two ends, a departure and an arrival, so adding up all the degrees always gives 2 × the number of flights: here 2 × 14 = 28.",
+        tryit: "London's departures are blue and its arrivals are coral. Click any airport, or a row in the table, to see its degree.",
+        enter: function () {
+          resetMap();
+          let rows = "";
+          airportOrder.forEach(function (code) {
+            const o = departures(code).length, n = arrivals(code).length;
+            rows += '<tr class="pick" data-code="' + code + '"><td>' + cityName(code) + "</td><td>" + o + "</td><td>" + n + "</td><td>" + (o + n) + "</td></tr>";
+          });
+          rows += '<tr class="total"><td>Total</td><td>14</td><td>14</td><td>28 = 2 × 14</td></tr>';
+          tool('<table class="data"><thead><tr><th>Airport</th><th>Out</th><th>In</th><th>Degree</th></tr></thead><tbody>' + rows + "</tbody></table>");
+          document.querySelectorAll("#tool tr.pick").forEach(function (tr) {
+            tr.addEventListener("click", function () { showDegree(tr.dataset.code); });
+          });
+          showDegree("LHR");
+        },
+        airportClick: function (code) { showDegree(code); }
+      },
+      {
+        title: "Paths",
+        what: "A <strong>path</strong> from u to v is a sequence of edges that leads from u to v. If there is a path, we say v is <strong>reachable</strong> from u. <strong>Breadth-first search (BFS)</strong> finds the path with the fewest edges.",
+        flights: "A path is a trip with connecting flights. There's no direct flight from London to Athens, but London → Paris → Athens is a path, so Athens is reachable from London.",
+        tryit: "Pick two airports. Find the route with the fewest flights (BFS), or the cheapest route, which adds up the weights.",
+        enter: function () {
+          resetMap();
+          const options = airportOrder.map(function (c) { return '<option value="' + c + '">' + cityName(c) + "</option>"; }).join("");
+          tool('<div class="row"><label>From <select id="from">' + options + '</select></label>' +
+               '<label>To <select id="to">' + options + "</select></label></div>" +
+               '<div class="row" style="margin-top:12px"><button class="btn small primary" id="find-fewest">Fewest flights (BFS)</button>' +
+               '<button class="btn small secondary" id="find-cheapest">Cheapest route</button></div>' +
+               '<div class="result" id="path-result"></div>');
+          document.getElementById("from").value = "LHR";
+          document.getElementById("to").value = "ATH";
+          document.getElementById("find-fewest").addEventListener("click", function () { showPath("fewest"); });
+          document.getElementById("find-cheapest").addEventListener("click", function () { showPath("cheapest"); });
+          showPath("fewest");
+        },
+        airportClick: function (code) {
+          document.getElementById("to").value = code;
+          showPath("fewest");
+        }
+      },
+      {
+        title: "Cycles",
+        what: "A <strong>cycle</strong> is a path that starts and ends at the same vertex.",
+        flights: "A cycle is a round trip. London → Paris → Rome → Madrid → London takes you all the way back home.",
+        tryit: "The round trip is lit up in amber. Press the button to see other cycles in our graph.",
+        enter: function () {
+          resetMap();
+          cycleIndex = 0;
+          tool('<button class="btn small primary" id="next-cycle">Show another round trip</button><div class="result" id="cycle-result"></div>');
+          document.getElementById("next-cycle").addEventListener("click", function () {
+            cycleIndex = (cycleIndex + 1) % cycles.length;
+            showCycle();
+          });
+          showCycle();
+        }
+      },
+      {
+        title: "Adjacency list",
+        what: "An <strong>adjacency list</strong> stores a graph by giving every vertex a list of its neighbours. In a directed graph, those are the vertices its arrows point to.",
+        flights: "An airport's adjacency list is its <strong>departures board</strong>: every place you can fly to directly from there.",
+        tryit: "Choose an airport on the board or on the map to light up its departures.",
+        enter: function () {
+          resetMap();
+          let rows = "";
+          airportOrder.forEach(function (code) {
+            const list = departures(code).map(function (f) { return cityName(f.to) + ' <span class="code" style="color:var(--muted)">' + f.code + "</span>"; }).join(", ");
+            rows += '<tr class="pick" data-code="' + code + '"><td>' + cityName(code) + " →</td><td>[ " + list + " ]</td></tr>";
+          });
+          tool('<table class="data board"><tbody>' + rows + "</tbody></table>");
+          document.querySelectorAll("#tool tr.pick").forEach(function (tr) {
+            tr.addEventListener("click", function () { showList(tr.dataset.code); });
+          });
+          showList("LHR");
+        },
+        airportClick: function (code) { showList(code); }
+      },
+      {
+        title: "Adjacency matrix",
+        what: "An <strong>adjacency matrix</strong> is a table with one row and one column for every vertex. The box in row u, column v holds 1 if there is an edge from u to v, and 0 if there isn't.",
+        flights: "With 8 airports, the table has 8 × 8 = 64 boxes. A 1 means there is a direct flight from the row's airport to the column's airport.",
+        tryit: "Click any box. A 1 lights up that flight on the map; a 0 means there's no direct flight.",
+        enter: function () {
+          resetMap();
+          let html = '<div class="matrix-wrap"><table class="matrix"><thead><tr><th></th>';
+          airportOrder.forEach(function (c) { html += '<th title="' + cityName(c) + '">' + c + "</th>"; });
+          html += "</tr></thead><tbody>";
+          airportOrder.forEach(function (row) {
+            html += '<tr><th title="' + cityName(row) + '">' + row + "</th>";
+            airportOrder.forEach(function (col) {
+              const has = flights.some(function (f) { return f.from === row && f.to === col; });
+              html += '<td><button class="cell' + (has ? " one" : "") + '" data-from="' + row + '" data-to="' + col +
+                      '" aria-label="' + cityName(row) + " to " + cityName(col) + ": " + (has ? 1 : 0) + '">' + (has ? 1 : 0) + "</button></td>";
+            });
+            html += "</tr>";
+          });
+          html += "</tbody></table></div>";
+          tool(html);
+          document.querySelectorAll("#tool .cell").forEach(function (cell) {
+            cell.addEventListener("click", function () { showCell(cell.dataset.from, cell.dataset.to); });
+          });
+          showCell("LHR", "CDG");
+        },
+        routeClick: function (f) { showCell(f.from, f.to); }
+      },
+      {
+        title: "List or matrix?",
+        what: "A matrix always uses |V|² boxes, even when most of them are 0, but checking one route is instant. A list only stores the edges that really exist, but to check one route you have to search through a list.",
+        flights: "Real flight apps cover thousands of airports, but each airport only flies to a small number of others. Most of a matrix would be empty, so apps use adjacency lists.",
+        tryit: "Compare the two below. Then take the final quiz to finish the course.",
+        enter: function () {
+          resetMap();
+          zoomTo(null);
+          let cells = "";
+          airportOrder.forEach(function (row) {
+            airportOrder.forEach(function (col) {
+              const has = flights.some(function (f) { return f.from === row && f.to === col; });
+              cells += '<i class="' + (has ? "one" : "") + '"></i>';
+            });
+          });
+          tool('<div class="compare">' +
+               '<div class="stat"><b>64</b><span>boxes in the matrix</span><div class="minigrid" style="margin-top:10px">' + cells + "</div>" +
+               "<p>Only 14 are 1. The other 50 (78%) are empty.</p></div>" +
+               '<div class="stat"><b>22</b><span>entries in the list</span><p>8 airports + 14 flights. Nothing is wasted, because only real flights are stored.</p></div></div>');
+          setInfo("Matrix: |V|² = 8 × 8 = <strong>64</strong> boxes. List: |V| + |E| = 8 + 14 = <strong>22</strong> entries.");
+        }
+      }
+    ];
+
+    let current = 0;
+    let cycleIndex = 0;
+
+    function tool(html) { document.getElementById("tool").innerHTML = html; }
+
+    // ---- helpers used by the lessons ----
+
+    function showDirected(f, partner) {
+      const groups = [{ flights: [f], style: "sky", label: function (x) { return x.code; } }];
+      if (partner) { groups.push({ flights: [partner], style: "coral", label: function (x) { return x.code; } }); }
+      highlight(groups);
+      zoomTo([f.from, f.to]);
+      let html = "<strong>" + f.code + "</strong> goes " + cityName(f.from) + " → " + cityName(f.to) + ": the edge (" + cityName(f.from) + ", " + cityName(f.to) + ").";
+      if (partner) { html += "<br><strong>" + partner.code + "</strong> goes the other way: the edge (" + cityName(partner.from) + ", " + cityName(partner.to) + ")."; }
+      setInfo(html);
+      setLegend(partner ? [{ color: "#38bdf8", text: f.code }, { color: "#ff7a6b", text: partner.code }] : [{ color: "#38bdf8", text: f.code }]);
+    }
+
+    function showDegree(code) {
+      const out = departures(code), inn = arrivals(code);
+      highlight([{ flights: out, style: "sky", label: function (x) { return x.code; } },
+                 { flights: inn, style: "coral", label: function (x) { return x.code; } }]);
+      focusAirport(code);
+      zoomTo([code]);
+      setInfo("<strong>" + cityName(code) + "</strong>: out-degree <strong>" + out.length + "</strong>, in-degree <strong>" + inn.length + "</strong>, degree <strong>" + (out.length + inn.length) + "</strong>.");
+      setLegend([{ color: "#38bdf8", text: "Departures (out)" }, { color: "#ff7a6b", text: "Arrivals (in)" }]);
+      document.querySelectorAll("#tool tr.pick").forEach(function (tr) { tr.classList.toggle("active", tr.dataset.code === code); });
+    }
+
+    function showPath(kind) {
+      const from = document.getElementById("from").value, to = document.getElementById("to").value;
+      const box = document.getElementById("path-result");
+      if (from === to) {
+        resetMap(); focusAirport(from); zoomTo([from]);
+        box.innerHTML = "Pick two different airports.";
+        return;
+      }
+      const route = kind === "fewest" ? fewestFlights(from, to) : cheapestRoute(from, to);
+      if (!route) {
+        resetMap(); zoomTo([from, to]);
+        box.innerHTML = cityName(to) + " is <strong>not reachable</strong> from " + cityName(from) + ".";
+        return;
+      }
+      highlight([{ flights: route, style: "amber", label: function (x) { return x.code + " £" + x.price; } }]);
+      focusAirport(from); focusAirport(to);
+      zoomTo(airportsOf(route));
+      const title = kind === "fewest" ? "Fewest flights (BFS)" : "Cheapest route";
+      box.innerHTML = "<strong>" + title + ":</strong> " + routeText(route) + "<br>" + route.length + " flight" + (route.length > 1 ? "s" : "") + ", total <strong>£" + totalPrice(route) + "</strong>";
+      setInfo("Path from <strong>" + cityName(from) + "</strong> to <strong>" + cityName(to) + "</strong>: " + route.map(function (f) { return f.code; }).join(", "));
+      setLegend([{ color: "#f5a524", text: title }]);
+    }
+
+    function showCycle() {
+      const route = cycles[cycleIndex].map(flightByCode);
+      highlight([{ flights: route, style: "amber", label: function (x) { return x.code; } }]);
+      focusAirport(route[0].from);
+      zoomTo(airportsOf(route));
+      document.getElementById("cycle-result").innerHTML = "<strong>Round trip " + (cycleIndex + 1) + " of " + cycles.length + ":</strong> " + routeText(route) + "<br>" + route.length + " flights, back where you started.";
+      setInfo("Cycle: " + routeText(route));
+      setLegend([{ color: "#f5a524", text: "Cycle (round trip)" }]);
+    }
+
+    function showList(code) {
+      const out = departures(code);
+      highlight([{ flights: out, style: "sky", label: function (x) { return x.code; } }]);
+      focusAirport(code);
+      zoomTo([code].concat(out.map(function (f) { return f.to; })));
+      setInfo("<strong>" + cityName(code) + "</strong> → [ " + out.map(function (f) { return cityName(f.to); }).join(", ") + " ]");
+      setLegend([{ color: "#38bdf8", text: "Departures from " + cityName(code) }]);
+      document.querySelectorAll("#tool tr.pick").forEach(function (tr) { tr.classList.toggle("active", tr.dataset.code === code); });
+    }
+
+    function showCell(from, to) {
+      const f = flights.find(function (x) { return x.from === from && x.to === to; });
+      document.querySelectorAll("#tool .cell").forEach(function (c) {
+        c.classList.toggle("picked", c.dataset.from === from && c.dataset.to === to);
+      });
+      if (f) {
+        highlight([{ flights: [f], style: "sky", label: function (x) { return x.code; } }]);
+        zoomTo([from, to]);
+        setInfo("Row " + cityName(from) + ", column " + cityName(to) + " = <strong>1</strong>: flight " + f.code + ".");
+      } else {
+        resetMap();
+        focusAirport(from); if (to !== from) { focusAirport(to); }
+        zoomTo([from, to]);
+        setInfo("Row " + cityName(from) + ", column " + cityName(to) + " = <strong>0</strong>: no direct flight" + (from === to ? " (an airport has no flight to itself)." : "."));
+      }
+    }
+
+    // ---- clicks on the map go to the current lesson ----
+
+    function handleAirportClick(code) {
+      if (document.getElementById("app").dataset.mode !== "lessons") { return; }
+      const lesson = lessons[current];
+      if (lesson.airportClick) { lesson.airportClick(code); }
+      else {
+        setInfo("<strong>" + cityName(code) + "</strong>: " + departures(code).length + " departures, " + arrivals(code).length + " arrivals.");
+      }
+    }
+
+    function handleRouteClick(flight) {
+      if (document.getElementById("app").dataset.mode !== "lessons") { return; }
+      const lesson = lessons[current];
+      if (lesson.routeClick) { lesson.routeClick(flight); }
+      else {
+        setInfo("<strong>" + flight.code + "</strong>: " + cityName(flight.from) + " → " + cityName(flight.to) + ", £" + flight.price + ".");
+      }
+    }
+
+    // ---- show a lesson ----
+
+    function showLesson() {
+      const lesson = lessons[current];
+      document.getElementById("app").dataset.mode = "lessons";
+      document.getElementById("lesson-panel").hidden = false;
+      document.getElementById("quiz-panel").hidden = true;
+      document.getElementById("counter").textContent = "Lesson " + (current + 1) + " of " + lessons.length;
+      document.getElementById("lesson-title").textContent = lesson.title;
+      document.getElementById("lesson-what").innerHTML = lesson.what;
+      document.getElementById("lesson-flights").innerHTML = lesson.flights;
+      document.getElementById("lesson-try").innerHTML = lesson.tryit;
+      tool("");
+      document.getElementById("back").disabled = (current === 0);
+      document.getElementById("next").textContent = current === lessons.length - 1 ? "Final quiz →" : "Next →";
+      setProgress(current + 1);
+      lesson.enter();
+    }
+
+    function setProgress(step) {
+      const total = lessons.length + 1;
+      document.getElementById("progress-fill").style.width = (step / total * 100) + "%";
+      document.getElementById("progress-text").textContent = step <= lessons.length ? "Lesson " + step + " of " + lessons.length : "Final quiz";
+    }
+
+    // =====================================================================
+    // 6. THE FINAL QUIZ
+    // =====================================================================
+
+    const quiz = [
+      { q: "How many vertices does our flight graph have?",
+        options: ["8", "14", "28"], answer: 0,
+        why: "Each airport is a vertex, and there are 8 airports. 14 is the number of edges (flights)." },
+      { q: "SG101 flies London → Paris. Which statement is true?",
+        options: ["It is the same edge as SG102 (Paris → London)", "It is the edge (London, Paris) in a directed graph", "It has no direction"], answer: 1,
+        why: "Flights go one way, so the graph is directed. (London, Paris) and (Paris, London) are different edges." },
+      { q: "What is London's out-degree?",
+        options: ["3", "4", "7"], answer: 0,
+        why: "3 flights leave London: SG101, SG103 and SG105. 4 arrive, so its total degree is 7." },
+      { q: "In the adjacency matrix, what is in row Paris, column Rome?",
+        options: ["1", "0"], answer: 0,
+        why: "SG107 flies Paris → Rome, so that box holds 1." },
+      { q: "A flight app covers 4,000 airports, each with about 20 routes. Which representation should it use?",
+        options: ["Adjacency matrix", "Adjacency list"], answer: 1,
+        why: "A matrix would need 4,000 × 4,000 = 16,000,000 boxes, almost all 0. A list needs about 4,000 + 80,000 = 84,000 entries." }
+    ];
+    let quizIndex = 0, quizScore = 0;
+
+    function startQuiz() {
+      quizIndex = 0;
+      quizScore = 0;
+      document.getElementById("app").dataset.mode = "quiz";
+      document.getElementById("lesson-panel").hidden = true;
+      document.getElementById("quiz-panel").hidden = false;
+      setProgress(lessons.length + 1);
+      resetMap();
+      zoomTo(null);
+      showQuestion();
+    }
+
+    function showQuestion() {
+      const item = quiz[quizIndex];
+      const panel = document.getElementById("quiz-panel");
+      panel.innerHTML = '<p class="counter">Final quiz: question ' + (quizIndex + 1) + " of " + quiz.length + "</p>" +
+        "<h2>" + item.q + '</h2><div class="options">' +
+        item.options.map(function (text, i) { return '<button class="option" data-i="' + i + '">' + text + "</button>"; }).join("") +
+        '</div><div class="feedback" id="feedback" aria-live="polite"></div>' +
+        '<div class="nav"><button class="btn secondary" id="quiz-back">← Lessons</button>' +
+        '<button class="btn primary" id="quiz-next" disabled>' + (quizIndex === quiz.length - 1 ? "Finish" : "Next question") + "</button></div>";
+
+      panel.querySelectorAll(".option").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const chosen = Number(btn.dataset.i);
+          panel.querySelectorAll(".option").forEach(function (b) {
+            b.disabled = true;
+            if (Number(b.dataset.i) === item.answer) { b.classList.add("right"); }
+          });
+          if (chosen === item.answer) { quizScore++; }
+          else { btn.classList.add("wrong"); }
+          document.getElementById("feedback").innerHTML = (chosen === item.answer ? "<strong>Correct!</strong> " : "<strong>Not quite.</strong> ") + item.why;
+          document.getElementById("quiz-next").disabled = false;
+          document.getElementById("quiz-next").focus();
+        });
+      });
+      document.getElementById("quiz-back").addEventListener("click", function () { current = lessons.length - 1; showLesson(); });
+      document.getElementById("quiz-next").addEventListener("click", function () {
+        quizIndex++;
+        if (quizIndex < quiz.length) { showQuestion(); } else { showComplete(); }
+      });
+    }
+
+    function showComplete() {
+      const panel = document.getElementById("quiz-panel");
+      const message = quizScore === quiz.length ? "Perfect score. You've mastered the basics of graphs!"
+                    : quizScore >= 3 ? "Great work. You understand the key ideas."
+                    : "Good start. Review the lessons and try again.";
+      panel.innerHTML = '<p class="counter">Course complete ✈</p><h2>You finished SkyGraph!</h2>' +
+        '<div class="score">' + quizScore + " / " + quiz.length + "</div><p>" + message + "</p>" +
+        "<h3>What you learned</h3><div class=\"recap\">" +
+        lessons.map(function (l) { return "<span>" + l.title + "</span>"; }).join("") + "</div>" +
+        '<div class="nav"><button class="btn secondary" id="restart">Back to lesson 1</button>' +
+        '<button class="btn primary" id="retake">Retake the quiz</button></div>';
+      document.getElementById("progress-fill").style.width = "100%";
+      document.getElementById("progress-text").textContent = "Complete";
+      // Celebrate: light up every flight
+      highlight([{ flights: flights, style: "sky" }]);
+      airportOrder.forEach(focusAirport);
+      zoomTo(null);
+      setInfo("Your whole graph: <strong>8 airports</strong> (vertices) connected by <strong>14 flights</strong> (edges).");
+      document.getElementById("restart").addEventListener("click", function () { current = 0; showLesson(); });
+      document.getElementById("retake").addEventListener("click", startQuiz);
+    }
+
+    // =====================================================================
+    // 7. START-UP AND BUTTONS
+    // =====================================================================
+
+    buildMap();
+    render();
+    drawWorld();
+
+    document.getElementById("start").addEventListener("click", function () {
+      document.getElementById("welcome").hidden = true;
+      document.getElementById("app").hidden = false;
+      current = 0;
+      showLesson();
+    });
+    document.getElementById("back").addEventListener("click", function () {
+      if (current > 0) { current--; showLesson(); }
+    });
+    document.getElementById("next").addEventListener("click", function () {
+      if (current < lessons.length - 1) { current++; showLesson(); }
+      else { startQuiz(); }
+    });
+  </script>
+</body>
+</html>
